@@ -148,10 +148,9 @@ td.zahl, th.zahl { text-align:right; }
     <div class="reihe"><button class="haupt" id="bEinst" disabled>Einstellungen speichern</button></div>
     <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
     <div class="feld"><label for="eHoehe">Bekannte Höhe hier (m), z. B. von der Karte</label><input type="number" id="eHoehe" min="-400" max="9000" step="1"></div>
-    <div class="reihe"><button id="bHoehe" disabled>Höhe abgleichen</button><button id="bHoeheHandy" disabled>Höhe vom Handy übernehmen</button></div>
-    <label class="reihe" style="margin-top:8px"><input type="checkbox" class="schalter" id="eHoeheAuto" checked> <span>beim Verbinden automatisch (höchstens alle 30 min)</span></label>
+    <div class="reihe"><button id="bHoehe" disabled>Höhe von Hand abgleichen</button></div>
     <p class="hinweis" id="hHoeheInfo"></p>
-    <p class="hinweis">„Vom Handy“ nimmt den Standort des Handys und fragt die Geländehöhe an dieser Stelle bei open-meteo.com ab (dafür geht der Standort an diesen Dienst). Ohne Internet nimmt sie die GPS-Höhe des Handys, grob korrigiert, die ist ungenauer.</p>
+    <p class="hinweis"><b>Automatisch:</b> Gibt das Handy seinen Standort frei, gleicht die App die Höhe beim Verbinden und danach alle 10 min selbst ab. Dafür fragt sie die Geländehöhe an dieser Stelle bei open-meteo.com ab (der Standort geht an diesen Dienst). Ohne Internet nimmt sie die GPS-Höhe des Handys, grob korrigiert, die ist ungenauer. Ohne Standort bleibt nur der Abgleich von Hand.</p>
     <p class="hinweis">Die Höhe kommt aus dem Luftdruck. Der ändert sich mit dem Wetter, deshalb ab und zu an einem bekannten Punkt abgleichen.</p>
   </div>
 
@@ -173,7 +172,7 @@ try { liste = JSON.parse(localStorage.getItem(SPEICHER) || "[]"); } catch (e) { 
 const KURVEN = "mountainoxy-kurven-v1";
 let kurven = {};
 try { kurven = JSON.parse(localStorage.getItem(KURVEN) || "{}"); } catch (e) { kurven = {}; }
-$("eHoeheAuto").checked = localStorage.getItem("mountainoxy-hoehe-auto") !== "0";
+
 
 function meldung(t) { const m = $("meldung"); m.textContent = t; m.classList.add("an"); clearTimeout(meldung.t); meldung.t = setTimeout(() => m.classList.remove("an"), 2600); }
 const zwei = n => String(n).padStart(2, "0");
@@ -193,7 +192,7 @@ function setzeVerbunden(an) {
   verbunden = an;
   $("verbStatus").textContent = an ? "verbunden" : geraet ? "getrennt, verbinde neu ..." : "nicht verbunden";
   $("bVerbinden").textContent = an ? "Trennen" : "Verbinden";
-  for (const id of ["bMessen", "bLaden", "bEinst", "bHoehe", "bHoeheHandy", "iAuto"]) $(id).disabled = !an;
+  for (const id of ["bMessen", "bLaden", "bEinst", "bHoehe", "iAuto"]) $(id).disabled = !an;
 }
 
 async function verbinden() {
@@ -221,9 +220,10 @@ async function gattVerbinden() {
   senden("einst");
   const hoechste = liste.reduce((m, e) => Math.max(m, e.nr), 0);
   senden("verlauf " + hoechste);
-  const zuletzt = +localStorage.getItem("mountainoxy-hoehe-zeit") || 0;
-  if ($("eHoeheAuto").checked && Date.now() - zuletzt > 30 * 60000) hoeheVomHandy(true);
+  hoeheVomHandy(true);
 }
+// solange verbunden: alle 10 min die Hoehe vom Handy nachziehen (Wetter aendert den Luftdruck)
+setInterval(() => { if (verbunden) hoeheVomHandy(true); }, 10 * 60000);
 
 function getrennt() {
   rx = null; setzeVerbunden(false);
@@ -251,7 +251,8 @@ function verarbeiten(m) {
     $("iHoehe").textContent = m.hoehe == null ? "kein Sensor" : `ca. ${m.hoehe} m (${m.druck} hPa)`;
     $("iAuto").checked = !!m.auto;
     $("iAutoText").textContent = m.auto ? (m.naechste_s >= 0 ? `an, nächste in ${Math.floor(m.naechste_s / 60)}:${zwei(m.naechste_s % 60)}` : "an") : "aus";
-    $("iUhr").textContent = m.uhr ? zeitText(m.uhr) : "nicht gestellt";
+    $("iUhr").textContent = (m.uhr ? zeitText(m.uhr) : "nicht gestellt") +
+      (m.uhr_spanne > 600 ? ` · lag beim Stellen ${Math.abs(m.uhr_abw)} s ${m.uhr_abw > 0 ? "vor" : "nach"} (nach ${(m.uhr_spanne / 3600).toFixed(1)} h)` : "");
     $("iFw").textContent = m.fw + (m.sensor ? "" : " · Pulssensor fehlt");
     if (m.zustand === 0) zustandText("Bereit"); else if (m.zustand === 1) zustandText("Messung startet gleich");
     if (m.zustand !== 2) $("vLeiste").style.width = "0";
@@ -334,8 +335,6 @@ $("bEinst").onclick = () => {
   senden("einst ton=" + ($("eTon").checked ? 1 : 0)).then(() => meldung("Gespeichert"));
 };
 $("bHoehe").onclick = () => { const h = $("eHoehe").value; if (h === "") return meldung("Bitte Höhe eingeben"); senden("hoehe " + h).then(() => meldung("Höhe abgeglichen")); };
-$("bHoeheHandy").onclick = () => hoeheVomHandy(false);
-$("eHoeheAuto").onchange = e => localStorage.setItem("mountainoxy-hoehe-auto", e.target.checked ? "1" : "0");
 $("tListe").onclick = e => {
   const tr = e.target.closest("tr[data-i]"); if (!tr) return;
   document.querySelectorAll("#tListe tr.gewaehlt").forEach(x => x.classList.remove("gewaehlt")); tr.classList.add("gewaehlt");
@@ -348,11 +347,16 @@ $("tListe").onclick = e => {
 
 // ---------- Hoehe vom Handy ----------
 async function hoeheVomHandy(automatisch) {
-  if (!navigator.geolocation) { if (!automatisch) meldung("Kein Standort verfügbar"); return; }
+  if (!navigator.geolocation) { $("hHoeheInfo").textContent = "Dieses Handy liefert keinen Standort: Höhe bitte von Hand abgleichen."; return; }
+  if (hoeheVomHandy.laeuft) return;
+  hoeheVomHandy.laeuft = true;
+  try { await hoeheHolen(automatisch); } finally { hoeheVomHandy.laeuft = false; }
+}
+async function hoeheHolen(automatisch) {
   let pos;
   try {
     pos = await new Promise((ok, fehl) => navigator.geolocation.getCurrentPosition(ok, fehl, { enableHighAccuracy: true, timeout: 20000, maximumAge: 120000 }));
-  } catch (e) { if (!automatisch) meldung("Standort nicht verfügbar: " + (e.message || "abgelehnt")); return; }
+  } catch (e) { $("hHoeheInfo").textContent = "Kein Standort vom Handy (" + (e.code === 1 ? "nicht freigegeben" : "GPS aus oder kein Empfang") + "): Höhe von Hand abgleichen."; return; }
   const c = pos.coords;
   let h = null, quelle = "";
   try {
@@ -364,13 +368,14 @@ async function hoeheVomHandy(automatisch) {
     // Handys melden die GPS-Hoehe ueber dem Ellipsoid; in Deutschland liegt das ca. 48 m ueber Normalnull (grobe Korrektur)
     h = Math.round(c.altitude - 48); quelle = "GPS-Höhe des Handys, grob korrigiert";
   }
-  if (h == null) { if (!automatisch) meldung("Keine Höhe: ohne Internet und ohne GPS-Höhe"); return; }
+  if (h == null) { $("hHoeheInfo").textContent = "Keine Höhe vom Handy (ohne Internet und ohne GPS-Höhe)."; return; }
   if (!verbunden) return;
   await senden("hoehe " + h);
   localStorage.setItem("mountainoxy-hoehe-zeit", Date.now());
   $("eHoehe").value = h;
-  $("hHoeheInfo").textContent = `${h} m übernommen · ${quelle}` + (c.accuracy ? ` · Standort ±${Math.round(c.accuracy)} m` : "");
-  meldung("Höhe abgeglichen: " + h + " m");
+  const d = new Date();
+  $("hHoeheInfo").textContent = `Zuletzt automatisch ${zwei(d.getHours())}:${zwei(d.getMinutes())}: ${h} m · ${quelle}` + (c.accuracy ? ` · Standort ±${Math.round(c.accuracy)} m` : "");
+  if (!automatisch) meldung("Höhe abgeglichen: " + h + " m");
 }
 
 // ---------- Live-Kurve ----------

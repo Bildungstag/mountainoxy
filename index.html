@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f5fa8">
+<title>MountainOXY</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root { --bg:#e9edf0; --panel:#fff; --ink:#1b232a; --muted:#5b6873; --line:#d0d7dd; --accent:#1f5fa8; --soft:#f3f5f7;
+  --ok:#2d7d50; --warn:#a86a12; --spo2:#0b7fb3; --puls:#2d7d50; color-scheme:light dark; }
+@media (prefers-color-scheme: dark) { :root { --bg:#12171c; --panel:#1a2128; --ink:#e7ecf0; --muted:#9aa7b2; --line:#2c3640;
+  --accent:#6aa5ff; --soft:#1f282f; --ok:#4cb37a; --warn:#d79b3a; --spo2:#5ad1ff; --puls:#7cfc9a; } }
+* { box-sizing:border-box; }
+html, body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { position:sticky; top:0; z-index:5; background:var(--accent); color:#fff; padding:calc(10px + env(safe-area-inset-top)) 16px 10px;
+  display:flex; align-items:center; gap:10px; }
+header h1 { font-size:18px; margin:0; flex:1; }
+header small { display:block; font-weight:400; opacity:.85; font-size:12.5px; }
+main { max-width:620px; margin:0 auto; padding:12px 12px 40px; }
+.karte { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; margin:0 0 12px; }
+.karte h2 { font-size:15px; margin:0 0 10px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+button { font:inherit; border-radius:10px; border:1px solid var(--line); background:var(--soft); color:var(--ink); padding:10px 14px; cursor:pointer; }
+button.haupt { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+header button { background:#fff; color:var(--accent); border:0; font-weight:600; }
+button:disabled { opacity:.45; cursor:default; }
+.reihe { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.werte { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.wert { background:var(--soft); border-radius:10px; padding:10px 12px; }
+.wert b { display:block; font-size:44px; line-height:1.05; font-variant-numeric:tabular-nums; }
+.wert span { color:var(--muted); font-size:13px; }
+.spo2 b { color:var(--spo2); } .puls b { color:var(--puls); }
+.info { display:grid; grid-template-columns:auto 1fr; gap:4px 14px; font-size:15px; }
+.info dt { color:var(--muted); } .info dd { margin:0; font-variant-numeric:tabular-nums; }
+.hinweis { color:var(--muted); font-size:13.5px; }
+.warn { color:var(--warn); font-weight:600; }
+.leiste { height:6px; background:var(--line); border-radius:3px; overflow:hidden; margin-top:10px; }
+.leiste i { display:block; height:100%; background:var(--accent); width:0; transition:width .4s; }
+table { width:100%; border-collapse:collapse; font-size:14px; font-variant-numeric:tabular-nums; }
+th, td { text-align:left; padding:6px 4px; border-bottom:1px solid var(--line); }
+th { color:var(--muted); font-weight:600; font-size:12.5px; }
+td.zahl, th.zahl { text-align:right; }
+.feld { display:grid; grid-template-columns:1fr auto; gap:8px; align-items:center; margin:8px 0; }
+.feld input[type=number] { width:96px; font:inherit; padding:8px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--ink); text-align:right; }
+.schalter { width:22px; height:22px; }
+#meldung { position:fixed; left:50%; bottom:calc(16px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#222; color:#fff;
+  padding:10px 14px; border-radius:10px; font-size:14px; opacity:0; transition:opacity .3s; pointer-events:none; max-width:92vw; }
+#meldung.an { opacity:.95; }
+.versteckt { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>MountainOXY<small id="verbStatus">nicht verbunden</small></h1>
+  <button id="bVerbinden">Verbinden</button>
+</header>
+<main>
+  <div id="keinBt" class="karte versteckt">
+    <h2>Bluetooth fehlt</h2>
+    <p>Dieser Browser kann nicht mit Bluetooth-Geräten sprechen.</p>
+    <p><b>Android:</b> diese Seite in <b>Chrome</b> öffnen.<br><b>iPhone:</b> die kostenlose App <b>Bluefy</b> aus dem App Store installieren und diese Seite darin öffnen.</p>
+  </div>
+
+  <div class="karte" id="kStart">
+    <h2>So geht's</h2>
+    <p class="hinweis">Am Gerät die Taste <b>„Modus“ 3 s halten</b>, bis oben <b>BT</b> steht. Dann hier auf <b>Verbinden</b> tippen und „MountainOXY“ wählen. Beim Verbinden wird die Uhrzeit des Geräts gestellt und die Liste geladen.</p>
+  </div>
+
+  <div class="karte">
+    <h2>Messung</h2>
+    <div class="werte">
+      <div class="wert spo2"><span>SpO₂ in %</span><b id="vSpo2">--</b></div>
+      <div class="wert puls"><span>Puls in bpm</span><b id="vPuls">--</b></div>
+    </div>
+    <p id="vZustand" class="hinweis" style="margin:10px 0 0">–</p>
+    <div class="leiste"><i id="vLeiste"></i></div>
+    <div class="reihe" style="margin-top:12px">
+      <button class="haupt" id="bMessen" disabled>Messung starten</button>
+    </div>
+  </div>
+
+  <div class="karte">
+    <h2>Gerät</h2>
+    <dl class="info">
+      <dt>Akku</dt><dd id="iAkku">–</dd>
+      <dt>Höhe</dt><dd id="iHoehe">–</dd>
+      <dt>Automodus</dt><dd><label class="reihe"><input type="checkbox" class="schalter" id="iAuto" disabled> <span id="iAutoText">–</span></label></dd>
+      <dt>Uhr</dt><dd id="iUhr">–</dd>
+      <dt>Firmware</dt><dd id="iFw">–</dd>
+    </dl>
+  </div>
+
+  <div class="karte">
+    <h2>Gespeicherte Messungen</h2>
+    <div class="reihe" style="margin-bottom:8px">
+      <button id="bLaden" disabled>Neu laden</button>
+      <button id="bCsv">Als CSV speichern</button>
+      <span class="hinweis" id="lAnzahl"></span>
+    </div>
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th>Zeit</th><th class="zahl">SpO₂</th><th class="zahl">Puls</th><th class="zahl">Höhe</th><th>Art</th></tr></thead>
+      <tbody id="tListe"><tr><td colspan="5" class="hinweis">Noch keine Messungen geladen.</td></tr></tbody>
+    </table></div>
+    <p class="hinweis">Die Liste bleibt auch ohne Verbindung auf diesem Handy gespeichert. Messungen ohne gestellte Uhr haben keine Zeit.</p>
+  </div>
+
+  <div class="karte">
+    <h2>Einstellungen</h2>
+    <div class="feld"><label for="eDauer">Messdauer (15–120 s)</label><input type="number" id="eDauer" min="15" max="120" step="5"></div>
+    <div class="feld"><label for="eAutoaus">Auto-Aus ohne Bedienung (30–120 s)</label><input type="number" id="eAutoaus" min="30" max="120" step="10"></div>
+    <div class="feld"><label for="eIntervall">Automodus alle (5–120 min)</label><input type="number" id="eIntervall" min="5" max="120" step="5"></div>
+    <div class="feld"><label for="eTon">Ton</label><input type="checkbox" class="schalter" id="eTon"></div>
+    <div class="reihe"><button class="haupt" id="bEinst" disabled>Einstellungen speichern</button></div>
+    <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
+    <div class="feld"><label for="eHoehe">Bekannte Höhe hier (m), z. B. von der Karte</label><input type="number" id="eHoehe" min="-400" max="9000" step="1"></div>
+    <div class="reihe"><button id="bHoehe" disabled>Höhe abgleichen</button></div>
+    <p class="hinweis">Die Höhe kommt aus dem Luftdruck. Der ändert sich mit dem Wetter, deshalb ab und zu an einem bekannten Punkt abgleichen.</p>
+  </div>
+
+  <p class="hinweis">Prototyp aus einem Studienprojekt (HFU). Kein Medizinprodukt, die Werte sind nicht für Diagnosen geeignet.</p>
+</main>
+<div id="meldung"></div>
+
+<script>
+"use strict";
+const NUS = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+const RX = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";  // App schreibt
+const TX = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";  // Geraet meldet
+const $ = id => document.getElementById(id);
+const SPEICHER = "mountainoxy-liste-v1";
+
+let geraet = null, rx = null, puffer = "", verbunden = false, wiederversuch = 0, warteschlange = Promise.resolve();
+let liste = [];
+try { liste = JSON.parse(localStorage.getItem(SPEICHER) || "[]"); } catch (e) { liste = []; }
+
+function meldung(t) { const m = $("meldung"); m.textContent = t; m.classList.add("an"); clearTimeout(meldung.t); meldung.t = setTimeout(() => m.classList.remove("an"), 2600); }
+const zwei = n => String(n).padStart(2, "0");
+function zeitText(s) { if (!s) return "ohne Uhr"; const d = new Date(s * 1000); return `${zwei(d.getDate())}.${zwei(d.getMonth() + 1)}. ${zwei(d.getHours())}:${zwei(d.getMinutes())}`; }
+
+// ---------- Bluetooth ----------
+if (!navigator.bluetooth) { $("keinBt").classList.remove("versteckt"); $("bVerbinden").disabled = true; }
+
+function senden(befehl) {
+  // GATT-Vorgaenge nacheinander, nie gleichzeitig
+  warteschlange = warteschlange.then(() => rx ? rx.writeValueWithResponse(new TextEncoder().encode(befehl)) : null)
+    .catch(e => console.warn("Senden", befehl, e));
+  return warteschlange;
+}
+
+function setzeVerbunden(an) {
+  verbunden = an;
+  $("verbStatus").textContent = an ? "verbunden" : geraet ? "getrennt, verbinde neu ..." : "nicht verbunden";
+  $("bVerbinden").textContent = an ? "Trennen" : "Verbinden";
+  for (const id of ["bMessen", "bLaden", "bEinst", "bHoehe", "iAuto"]) $(id).disabled = !an;
+}
+
+async function verbinden() {
+  if (verbunden && geraet) { const g = geraet; geraet = null; g.gatt.disconnect(); setzeVerbunden(false); return; }
+  try {
+    geraet = await navigator.bluetooth.requestDevice({ filters: [{ services: [NUS] }, { namePrefix: "MountainOXY" }], optionalServices: [NUS] });
+    geraet.addEventListener("gattserverdisconnected", getrennt);
+    await gattVerbinden();
+  } catch (e) { if (e.name !== "NotFoundError") meldung("Verbinden ging nicht: " + e.message); }
+}
+
+async function gattVerbinden() {
+  const server = await geraet.gatt.connect();
+  const dienst = await server.getPrimaryService(NUS);
+  rx = await dienst.getCharacteristic(RX);
+  const tx = await dienst.getCharacteristic(TX);
+  tx.addEventListener("characteristicvaluechanged", e => empfangen(new TextDecoder().decode(e.target.value)));
+  await tx.startNotifications();
+  puffer = ""; wiederversuch = 0;
+  setzeVerbunden(true);
+  meldung("Verbunden");
+  // Uhr stellen, Stand holen, nur neue Messungen laden
+  senden("zeit " + Math.floor(Date.now() / 1000));
+  senden("status");
+  senden("einst");
+  const hoechste = liste.reduce((m, e) => Math.max(m, e.nr), 0);
+  senden("verlauf " + hoechste);
+}
+
+function getrennt() {
+  rx = null; setzeVerbunden(false);
+  if (!geraet) return;
+  // Geraet schlaeft oder ist ausser Reichweite: 2 min lang alle 5 s neu versuchen
+  if (wiederversuch++ < 24) setTimeout(() => { if (geraet && !verbunden) gattVerbinden().catch(() => getrennt()); }, 5000);
+  else { $("verbStatus").textContent = "getrennt"; }
+}
+
+function empfangen(stueck) {
+  puffer += stueck;
+  let i;
+  while ((i = puffer.indexOf("\n")) >= 0) {
+    const zeile = puffer.slice(0, i); puffer = puffer.slice(i + 1);
+    try { verarbeiten(JSON.parse(zeile)); } catch (e) { console.warn("Zeile", zeile, e); }
+  }
+}
+
+// ---------- Anzeige ----------
+let dauer = 30;
+function verarbeiten(m) {
+  if (m.t === "status") {
+    dauer = m.dauer || dauer;
+    $("iAkku").innerHTML = m.akku == null ? "–" : m.laedt ? (m.mv >= 4180 ? "voll" : "lädt") : (m.akku_laden ? `<span class="warn">Akku laden (${m.akku} %)</span>` : m.akku + " %");
+    $("iHoehe").textContent = m.hoehe == null ? "kein Sensor" : `ca. ${m.hoehe} m (${m.druck} hPa)`;
+    $("iAuto").checked = !!m.auto;
+    $("iAutoText").textContent = m.auto ? (m.naechste_s >= 0 ? `an, nächste in ${Math.floor(m.naechste_s / 60)}:${zwei(m.naechste_s % 60)}` : "an") : "aus";
+    $("iUhr").textContent = m.uhr ? zeitText(m.uhr) : "nicht gestellt";
+    $("iFw").textContent = m.fw + (m.sensor ? "" : " · Pulssensor fehlt");
+    if (m.zustand === 0) zustandText("Bereit"); else if (m.zustand === 1) zustandText("Messung startet gleich");
+    if (m.zustand !== 2) $("vLeiste").style.width = "0";
+  } else if (m.t === "live") {
+    $("vSpo2").textContent = m.spo2 ?? "--";
+    $("vPuls").textContent = m.puls ?? "--";
+    zustandText(m.signal === "gut" ? `Messung läuft, noch ${m.rest} s` : m.signal === "kein Kontakt" ? `Kein Signal, noch ${m.rest} s` : `Signal schlecht, noch ${m.rest} s`);
+    $("vLeiste").style.width = Math.max(0, Math.min(100, 100 * (1 - m.rest / dauer))) + "%";
+  } else if (m.t === "eintrag") {
+    neuerEintrag(m);
+    if (Date.now() / 1000 - m.zeit < 60) {  // gerade fertig gewordene Messung
+      $("vSpo2").textContent = m.ok ? m.spo2 : "--"; $("vPuls").textContent = m.ok ? m.puls : "--";
+      zustandText(m.ok ? "Fertig" : "Ungültig: Signal zu oft gestört"); $("vLeiste").style.width = "100%";
+    }
+  } else if (m.t === "verlauf_ende") {
+    if (m.n) meldung(m.n + (m.n === 1 ? " neue Messung" : " neue Messungen") + " geladen");
+  } else if (m.t === "einst") {
+    $("eDauer").value = m.dauer; $("eAutoaus").value = m.autoaus; $("eIntervall").value = m.intervall; $("eTon").checked = !!m.ton;
+  } else if (m.t === "fehler") meldung("Gerät: " + m.text);
+}
+function zustandText(t) { $("vZustand").textContent = t; }
+
+function neuerEintrag(e) {
+  const i = liste.findIndex(x => x.nr === e.nr && x.zeit === e.zeit);
+  const neu = { nr: e.nr, zeit: e.zeit, spo2: e.spo2, puls: e.puls, ok: e.ok, auto: e.auto, hoehe: e.hoehe, akku: e.akku };
+  if (i >= 0) liste[i] = neu; else liste.push(neu);
+  liste.sort((a, b) => (b.zeit || 0) - (a.zeit || 0) || b.nr - a.nr);
+  if (liste.length > 1000) liste.length = 1000;
+  localStorage.setItem(SPEICHER, JSON.stringify(liste));
+  zeigeListe();
+}
+
+function zeigeListe() {
+  $("lAnzahl").textContent = liste.length ? liste.length + " gespeichert" : "";
+  if (!liste.length) return;
+  $("tListe").innerHTML = liste.slice(0, 200).map(e =>
+    `<tr><td>${zeitText(e.zeit)}</td><td class="zahl">${e.ok ? e.spo2 : "--"}</td><td class="zahl">${e.ok ? e.puls : "--"}</td>` +
+    `<td class="zahl">${e.hoehe == null ? "–" : e.hoehe}</td><td>${e.auto ? "Auto" : "Taste"}${e.ok ? "" : ", ungültig"}</td></tr>`).join("");
+}
+
+function csv() {
+  const kopf = "Nr;Datum;Uhrzeit;SpO2 %;Puls bpm;gueltig;Hoehe m;Art;Akku %";
+  const z = liste.slice().reverse().map(e => {
+    const d = e.zeit ? new Date(e.zeit * 1000) : null;
+    return [e.nr, d ? d.toLocaleDateString("de-DE") : "", d ? d.toLocaleTimeString("de-DE") : "", e.ok ? e.spo2 : "", e.ok ? e.puls : "",
+            e.ok ? "ja" : "nein", e.hoehe ?? "", e.auto ? "Automodus" : "Taste", e.akku ?? ""].join(";");
+  });
+  const blob = new Blob(["﻿" + [kopf, ...z].join("\r\n")], { type: "text/csv" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = "MountainOXY_" + new Date().toISOString().slice(0, 10) + ".csv"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// ---------- Bedienung ----------
+$("bVerbinden").onclick = verbinden;
+$("bMessen").onclick = () => senden("messen");
+$("bLaden").onclick = () => senden("verlauf");
+$("bCsv").onclick = () => liste.length ? csv() : meldung("Noch keine Messungen");
+$("iAuto").onchange = e => senden("auto " + (e.target.checked ? 1 : 0));
+$("bEinst").onclick = () => {
+  // einzeln senden: passt auch bei kleiner Bluetooth-Paketgroesse in einen Schreibvorgang
+  senden("einst dauer=" + $("eDauer").value);
+  senden("einst autoaus=" + $("eAutoaus").value);
+  senden("einst intervall=" + $("eIntervall").value);
+  senden("einst ton=" + ($("eTon").checked ? 1 : 0)).then(() => meldung("Gespeichert"));
+};
+$("bHoehe").onclick = () => { const h = $("eHoehe").value; if (h === "") return meldung("Bitte Höhe eingeben"); senden("hoehe " + h).then(() => meldung("Höhe abgeglichen")); };
+zeigeListe();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>

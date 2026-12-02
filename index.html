@@ -49,6 +49,21 @@ td.zahl, th.zahl { text-align:right; }
   padding:10px 14px; border-radius:10px; font-size:14px; opacity:0; transition:opacity .3s; pointer-events:none; max-width:92vw; }
 #meldung.an { opacity:.95; }
 .versteckt { display:none !important; }
+#kurve { width:100%; height:110px; display:block; margin-top:10px; background:var(--soft); border-radius:10px; }
+.knoepfe button { padding:7px 12px; font-size:14px; }
+.knoepfe button.an { background:var(--accent); border-color:var(--accent); color:#fff; }
+.diagramm { position:relative; margin-top:6px; }
+.diagramm h3 { font-size:13.5px; margin:10px 0 2px; color:var(--ink); font-weight:600; }
+.diagramm svg { width:100%; height:120px; display:block; overflow:visible; touch-action:pan-y; }
+.diagramm svg text { font-size:11px; fill:var(--muted); font-variant-numeric:tabular-nums; }
+.gitter { stroke:var(--line); stroke-width:1; }
+.linie { fill:none; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+.haar { stroke:var(--muted); stroke-width:1; }
+#tip { position:absolute; pointer-events:none; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 9px;
+  font-size:13px; box-shadow:0 2px 10px rgba(0,0,0,.15); white-space:nowrap; z-index:3; }
+#tip b { font-variant-numeric:tabular-nums; } #tip span { color:var(--muted); }
+#tListe tr { cursor:pointer; } #tListe tr.gewaehlt td { background:var(--soft); }
+#gespKurve { width:100%; height:110px; display:block; background:var(--soft); border-radius:10px; }
 </style>
 </head>
 <body>
@@ -76,6 +91,8 @@ td.zahl, th.zahl { text-align:right; }
     </div>
     <p id="vZustand" class="hinweis" style="margin:10px 0 0">–</p>
     <div class="leiste"><i id="vLeiste"></i></div>
+    <canvas id="kurve" aria-label="Pulskurve live (Rohsignal des Sensors)"></canvas>
+    <p class="hinweis" style="margin:4px 0 0">Pulskurve live: das Rohsignal des Sensors, die letzten 6 s.</p>
     <div class="reihe" style="margin-top:12px">
       <button class="haupt" id="bMessen" disabled>Messung starten</button>
     </div>
@@ -88,8 +105,23 @@ td.zahl, th.zahl { text-align:right; }
       <dt>Höhe</dt><dd id="iHoehe">–</dd>
       <dt>Automodus</dt><dd><label class="reihe"><input type="checkbox" class="schalter" id="iAuto" disabled> <span id="iAutoText">–</span></label></dd>
       <dt>Uhr</dt><dd id="iUhr">–</dd>
+      <dt></dt><dd class="hinweis" style="font-size:12.5px">wird bei jeder Verbindung vom Handy gestellt</dd>
       <dt>Firmware</dt><dd id="iFw">–</dd>
     </dl>
+  </div>
+
+  <div class="karte">
+    <h2>Verlauf</h2>
+    <div class="reihe knoepfe" id="zeitraum">
+      <button data-h="24">24 h</button><button data-h="168" class="an">7 Tage</button><button data-h="0">Alle</button>
+    </div>
+    <div class="diagramm" id="diagramme">
+      <div id="tip" class="versteckt"></div>
+      <h3>SpO₂ in %</h3><svg id="dSpo2" role="img" aria-label="Verlauf SpO2"></svg>
+      <h3>Puls in bpm</h3><svg id="dPuls" role="img" aria-label="Verlauf Puls"></svg>
+      <h3>Höhe in m</h3><svg id="dHoehe" role="img" aria-label="Verlauf Höhe"></svg>
+    </div>
+    <p class="hinweis" id="dHinweis">Tippen oder darüberfahren zeigt die Werte. Ungültige Messungen und Messungen ohne Uhrzeit fehlen im Diagramm, sie stehen in der Liste.</p>
   </div>
 
   <div class="karte">
@@ -103,7 +135,8 @@ td.zahl, th.zahl { text-align:right; }
       <thead><tr><th>Zeit</th><th class="zahl">SpO₂</th><th class="zahl">Puls</th><th class="zahl">Höhe</th><th>Art</th></tr></thead>
       <tbody id="tListe"><tr><td colspan="5" class="hinweis">Noch keine Messungen geladen.</td></tr></tbody>
     </table></div>
-    <p class="hinweis">Die Liste bleibt auch ohne Verbindung auf diesem Handy gespeichert. Messungen ohne gestellte Uhr haben keine Zeit.</p>
+    <p class="hinweis">Die Liste bleibt auch ohne Verbindung auf diesem Handy gespeichert. Messungen ohne gestellte Uhr haben keine Zeit. Zeile antippen: Pulskurve dieser Messung, falls die App dabei verbunden war.</p>
+    <div id="kGesp" class="versteckt"><h3 id="kGespTitel" style="font-size:13.5px;margin:10px 0 4px"></h3><canvas id="gespKurve"></canvas></div>
   </div>
 
   <div class="karte">
@@ -115,7 +148,10 @@ td.zahl, th.zahl { text-align:right; }
     <div class="reihe"><button class="haupt" id="bEinst" disabled>Einstellungen speichern</button></div>
     <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
     <div class="feld"><label for="eHoehe">Bekannte Höhe hier (m), z. B. von der Karte</label><input type="number" id="eHoehe" min="-400" max="9000" step="1"></div>
-    <div class="reihe"><button id="bHoehe" disabled>Höhe abgleichen</button></div>
+    <div class="reihe"><button id="bHoehe" disabled>Höhe abgleichen</button><button id="bHoeheHandy" disabled>Höhe vom Handy übernehmen</button></div>
+    <label class="reihe" style="margin-top:8px"><input type="checkbox" class="schalter" id="eHoeheAuto" checked> <span>beim Verbinden automatisch (höchstens alle 30 min)</span></label>
+    <p class="hinweis" id="hHoeheInfo"></p>
+    <p class="hinweis">„Vom Handy“ nimmt den Standort des Handys und fragt die Geländehöhe an dieser Stelle bei open-meteo.com ab (dafür geht der Standort an diesen Dienst). Ohne Internet nimmt sie die GPS-Höhe des Handys, grob korrigiert, die ist ungenauer.</p>
     <p class="hinweis">Die Höhe kommt aus dem Luftdruck. Der ändert sich mit dem Wetter, deshalb ab und zu an einem bekannten Punkt abgleichen.</p>
   </div>
 
@@ -134,6 +170,10 @@ const SPEICHER = "mountainoxy-liste-v1";
 let geraet = null, rx = null, puffer = "", verbunden = false, wiederversuch = 0, warteschlange = Promise.resolve();
 let liste = [];
 try { liste = JSON.parse(localStorage.getItem(SPEICHER) || "[]"); } catch (e) { liste = []; }
+const KURVEN = "mountainoxy-kurven-v1";
+let kurven = {};
+try { kurven = JSON.parse(localStorage.getItem(KURVEN) || "{}"); } catch (e) { kurven = {}; }
+$("eHoeheAuto").checked = localStorage.getItem("mountainoxy-hoehe-auto") !== "0";
 
 function meldung(t) { const m = $("meldung"); m.textContent = t; m.classList.add("an"); clearTimeout(meldung.t); meldung.t = setTimeout(() => m.classList.remove("an"), 2600); }
 const zwei = n => String(n).padStart(2, "0");
@@ -153,7 +193,7 @@ function setzeVerbunden(an) {
   verbunden = an;
   $("verbStatus").textContent = an ? "verbunden" : geraet ? "getrennt, verbinde neu ..." : "nicht verbunden";
   $("bVerbinden").textContent = an ? "Trennen" : "Verbinden";
-  for (const id of ["bMessen", "bLaden", "bEinst", "bHoehe", "iAuto"]) $(id).disabled = !an;
+  for (const id of ["bMessen", "bLaden", "bEinst", "bHoehe", "bHoeheHandy", "iAuto"]) $(id).disabled = !an;
 }
 
 async function verbinden() {
@@ -181,6 +221,8 @@ async function gattVerbinden() {
   senden("einst");
   const hoechste = liste.reduce((m, e) => Math.max(m, e.nr), 0);
   senden("verlauf " + hoechste);
+  const zuletzt = +localStorage.getItem("mountainoxy-hoehe-zeit") || 0;
+  if ($("eHoeheAuto").checked && Date.now() - zuletzt > 30 * 60000) hoeheVomHandy(true);
 }
 
 function getrennt() {
@@ -213,6 +255,10 @@ function verarbeiten(m) {
     $("iFw").textContent = m.fw + (m.sensor ? "" : " · Pulssensor fehlt");
     if (m.zustand === 0) zustandText("Bereit"); else if (m.zustand === 1) zustandText("Messung startet gleich");
     if (m.zustand !== 2) $("vLeiste").style.width = "0";
+  } else if (m.t === "k") {
+    if (!aufnahme) { aufnahme = []; kurveAnzeige.length = 0; kurveWarte.length = 0; }
+    for (const w of m.w) { kurveWarte.push(w); aufnahme.push(w); }
+    if (aufnahme.length > 125 * 25) aufnahme.length = 125 * 25;
   } else if (m.t === "live") {
     $("vSpo2").textContent = m.spo2 ?? "--";
     $("vPuls").textContent = m.puls ?? "--";
@@ -220,6 +266,8 @@ function verarbeiten(m) {
     $("vLeiste").style.width = Math.max(0, Math.min(100, 100 * (1 - m.rest / dauer))) + "%";
   } else if (m.t === "eintrag") {
     neuerEintrag(m);
+    if (aufnahme && aufnahme.length > 25) { kurveSpeichern(m, aufnahme); }
+    aufnahme = null;
     if (Date.now() / 1000 - m.zeit < 60) {  // gerade fertig gewordene Messung
       $("vSpo2").textContent = m.ok ? m.spo2 : "--"; $("vPuls").textContent = m.ok ? m.puls : "--";
       zustandText(m.ok ? "Fertig" : "Ungültig: Signal zu oft gestört"); $("vLeiste").style.width = "100%";
@@ -240,13 +288,22 @@ function neuerEintrag(e) {
   if (liste.length > 1000) liste.length = 1000;
   localStorage.setItem(SPEICHER, JSON.stringify(liste));
   zeigeListe();
+  zeichneVerlauf();
+}
+
+function kurveSchluessel(e) { return e.nr + "_" + e.zeit; }
+function kurveSpeichern(e, w) {
+  kurven[kurveSchluessel(e)] = w.slice();
+  const schluessel = Object.keys(kurven);
+  if (schluessel.length > 40) for (const k of schluessel.slice(0, schluessel.length - 40)) delete kurven[k];  // nur die letzten 40 Kurven
+  try { localStorage.setItem(KURVEN, JSON.stringify(kurven)); } catch (x) { console.warn("Kurven-Speicher voll"); }
 }
 
 function zeigeListe() {
   $("lAnzahl").textContent = liste.length ? liste.length + " gespeichert" : "";
   if (!liste.length) return;
-  $("tListe").innerHTML = liste.slice(0, 200).map(e =>
-    `<tr><td>${zeitText(e.zeit)}</td><td class="zahl">${e.ok ? e.spo2 : "--"}</td><td class="zahl">${e.ok ? e.puls : "--"}</td>` +
+  $("tListe").innerHTML = liste.slice(0, 200).map((e, i) =>
+    `<tr data-i="${i}"><td>${zeitText(e.zeit)}${kurven[kurveSchluessel(e)] ? " ∿" : ""}</td><td class="zahl">${e.ok ? e.spo2 : "--"}</td><td class="zahl">${e.ok ? e.puls : "--"}</td>` +
     `<td class="zahl">${e.hoehe == null ? "–" : e.hoehe}</td><td>${e.auto ? "Auto" : "Taste"}${e.ok ? "" : ", ungültig"}</td></tr>`).join("");
 }
 
@@ -277,6 +334,152 @@ $("bEinst").onclick = () => {
   senden("einst ton=" + ($("eTon").checked ? 1 : 0)).then(() => meldung("Gespeichert"));
 };
 $("bHoehe").onclick = () => { const h = $("eHoehe").value; if (h === "") return meldung("Bitte Höhe eingeben"); senden("hoehe " + h).then(() => meldung("Höhe abgeglichen")); };
+$("bHoeheHandy").onclick = () => hoeheVomHandy(false);
+$("eHoeheAuto").onchange = e => localStorage.setItem("mountainoxy-hoehe-auto", e.target.checked ? "1" : "0");
+$("tListe").onclick = e => {
+  const tr = e.target.closest("tr[data-i]"); if (!tr) return;
+  document.querySelectorAll("#tListe tr.gewaehlt").forEach(x => x.classList.remove("gewaehlt")); tr.classList.add("gewaehlt");
+  const m = liste[+tr.dataset.i], w = kurven[kurveSchluessel(m)];
+  $("kGesp").classList.remove("versteckt");
+  $("kGespTitel").textContent = w ? `Pulskurve vom ${zeitText(m.zeit)} (${Math.round(w.length / 25)} s)` : `Für die Messung vom ${zeitText(m.zeit)} gibt es keine Kurve (App war nicht verbunden).`;
+  $("gespKurve").classList.toggle("versteckt", !w);
+  if (w) zeichneKurve($("gespKurve"), w, true);
+};
+
+// ---------- Hoehe vom Handy ----------
+async function hoeheVomHandy(automatisch) {
+  if (!navigator.geolocation) { if (!automatisch) meldung("Kein Standort verfügbar"); return; }
+  let pos;
+  try {
+    pos = await new Promise((ok, fehl) => navigator.geolocation.getCurrentPosition(ok, fehl, { enableHighAccuracy: true, timeout: 20000, maximumAge: 120000 }));
+  } catch (e) { if (!automatisch) meldung("Standort nicht verfügbar: " + (e.message || "abgelehnt")); return; }
+  const c = pos.coords;
+  let h = null, quelle = "";
+  try {
+    const r = await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${c.latitude.toFixed(5)}&longitude=${c.longitude.toFixed(5)}`);
+    const j = await r.json();
+    if (j.elevation && j.elevation[0] != null) { h = Math.round(j.elevation[0]); quelle = "Geländehöhe laut Karte (open-meteo.com)"; }
+  } catch (e) { /* ohne Internet */ }
+  if (h == null && c.altitude != null) {
+    // Handys melden die GPS-Hoehe ueber dem Ellipsoid; in Deutschland liegt das ca. 48 m ueber Normalnull (grobe Korrektur)
+    h = Math.round(c.altitude - 48); quelle = "GPS-Höhe des Handys, grob korrigiert";
+  }
+  if (h == null) { if (!automatisch) meldung("Keine Höhe: ohne Internet und ohne GPS-Höhe"); return; }
+  if (!verbunden) return;
+  await senden("hoehe " + h);
+  localStorage.setItem("mountainoxy-hoehe-zeit", Date.now());
+  $("eHoehe").value = h;
+  $("hHoeheInfo").textContent = `${h} m übernommen · ${quelle}` + (c.accuracy ? ` · Standort ±${Math.round(c.accuracy)} m` : "");
+  meldung("Höhe abgeglichen: " + h + " m");
+}
+
+// ---------- Live-Kurve ----------
+const kurveWarte = [], kurveAnzeige = [];
+let aufnahme = null, kurveLetzt = performance.now(), kurveRest = 0;
+function farbe(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function zeichneKurve(cv, werte, ganz) {
+  const r = window.devicePixelRatio || 1, b = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(b * r)) { cv.width = Math.round(b * r); cv.height = Math.round(h * r); }
+  const g = cv.getContext("2d"); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, b, h);
+  if (werte.length < 2) return;
+  let lo = Infinity, hi = -Infinity;
+  for (const w of werte) { if (w < lo) lo = w; if (w > hi) hi = w; }
+  if (hi - lo < 1) { lo -= 1; hi += 1; }
+  const n = ganz ? werte.length : 150;            // live: 6 s = 150 Punkte ueber die Breite
+  const x = i => ganz ? 4 + (b - 8) * i / (n - 1) : b - 4 - (b - 8) * (werte.length - 1 - i) / (n - 1);
+  const y = w => h - 8 - (h - 16) * (w - lo) / (hi - lo);
+  g.strokeStyle = farbe("--accent"); g.lineWidth = 2; g.lineJoin = "round"; g.beginPath();
+  werte.forEach((w, i) => i ? g.lineTo(x(i), y(w)) : g.moveTo(x(i), y(w)));
+  g.stroke();
+}
+function kurveSchritt(t) {
+  // Pakete kommen alle 0,2 s mit 5 Punkten: gleichmaessig mit 25 Punkten/s abspielen, bei Rueckstand schneller
+  kurveRest += (t - kurveLetzt) / 40 * (kurveWarte.length > 15 ? 2 : 1); kurveLetzt = t;
+  let neu = false;
+  while (kurveRest >= 1 && kurveWarte.length) { kurveAnzeige.push(kurveWarte.shift()); kurveRest--; neu = true; }
+  if (!kurveWarte.length) kurveRest = Math.min(kurveRest, 1);
+  if (kurveAnzeige.length > 150) kurveAnzeige.splice(0, kurveAnzeige.length - 150);
+  if (neu) zeichneKurve($("kurve"), kurveAnzeige, false);
+  requestAnimationFrame(kurveSchritt);
+}
+requestAnimationFrame(kurveSchritt);
+
+// ---------- Verlaufsdiagramme (je Messgroesse ein Diagramm, gemeinsame Zeitachse) ----------
+let zeitraumH = 168, dPunkte = [];
+const SVGNS = "http://www.w3.org/2000/svg";
+function el(name, attr, eltern) { const e = document.createElementNS(SVGNS, name); for (const k in attr) e.setAttribute(k, attr[k]); if (eltern) eltern.appendChild(e); return e; }
+function rund(lo, hi, schritt) { return [Math.floor(lo / schritt) * schritt, Math.ceil(hi / schritt) * schritt]; }
+function zeichneVerlauf() {
+  const jetzt = Date.now() / 1000;
+  const von = zeitraumH ? jetzt - zeitraumH * 3600 : 0;
+  dPunkte = liste.filter(e => e.zeit && e.zeit >= von).sort((a, b) => a.zeit - b.zeit);
+  const t0 = zeitraumH ? von : (dPunkte.length ? dPunkte[0].zeit : jetzt - 3600), t1 = zeitraumH ? jetzt : Math.max(jetzt, t0 + 3600);
+  const reihen = [
+    { svg: $("dSpo2"), wert: e => e.ok ? e.spo2 : null, farbe: "--spo2", bereich: v => rund(Math.min(85, ...v) - 1, 100, 5) },
+    { svg: $("dPuls"), wert: e => e.ok ? e.puls : null, farbe: "--puls", bereich: v => rund(Math.min(...v) - 5, Math.max(...v) + 5, 10) },
+    { svg: $("dHoehe"), wert: e => e.hoehe, farbe: "--accent", bereich: v => rund(Math.min(...v) - 20, Math.max(...v) + 20, 50) }];
+  const breite = $("dSpo2").clientWidth || 340, hoehe = 120, li = 34, re = 8, ob = 6, un = 18;
+  const x = t => li + (breite - li - re) * (t - t0) / (t1 - t0);
+  for (const [k, r] of reihen.entries()) {
+    const s = r.svg; s.textContent = ""; s.setAttribute("viewBox", `0 0 ${breite} ${hoehe}`);
+    const pkt = dPunkte.map(e => [e.zeit, r.wert(e)]).filter(p => p[1] != null);
+    if (!pkt.length) { el("text", { x: li, y: hoehe / 2 }, s).textContent = "keine Werte in diesem Zeitraum"; continue; }
+    const [lo, hi] = r.bereich(pkt.map(p => p[1]));
+    const y = v => ob + (hoehe - ob - un) * (1 - (v - lo) / (hi - lo || 1));
+    for (const v of [lo, (lo + hi) / 2, hi]) {
+      el("line", { x1: li, x2: breite - re, y1: y(v), y2: y(v), class: "gitter" }, s);
+      el("text", { x: li - 5, y: y(v) + 4, "text-anchor": "end" }, s).textContent = Math.round(v);
+    }
+    // Zeitachse: Beschriftung an Anfang, Mitte und Ende
+    for (const t of [t0, (t0 + t1) / 2, t1]) {
+      const d = new Date(t * 1000);
+      const txt = (t1 - t0) > 36 * 3600 ? `${zwei(d.getDate())}.${zwei(d.getMonth() + 1)}.` : `${zwei(d.getHours())}:${zwei(d.getMinutes())}`;
+      el("text", { x: x(t), y: hoehe - 3, "text-anchor": t === t0 ? "start" : t === t1 ? "end" : "middle" }, s).textContent = txt;
+    }
+    // Linie mit Luecken ueber 3 h, dazu Punkte
+    let pfad = "", vorher = null;
+    for (const [t, v] of pkt) { pfad += (vorher && t - vorher < 3 * 3600 ? "L" : "M") + x(t).toFixed(1) + " " + y(v).toFixed(1); vorher = t; }
+    el("path", { d: pfad, class: "linie", stroke: `var(${r.farbe})` }, s);
+    for (const [t, v] of pkt) el("circle", { cx: x(t), cy: y(v), r: 4, fill: `var(${r.farbe})`, stroke: "var(--panel)", "stroke-width": 2 }, s);
+    r.y = y; r.lo = lo; r.hi = hi;
+    el("line", { class: "haar versteckt", y1: ob, y2: hoehe - un, x1: 0, x2: 0 }, s);
+  }
+  zeichneVerlauf.x = x; zeichneVerlauf.reihen = reihen; zeichneVerlauf.breite = breite;
+  $("dHinweis").textContent = dPunkte.length
+    ? `${dPunkte.length} Messungen in diesem Zeitraum. Tippen oder darüberfahren zeigt die Werte. Ungültige Messungen fehlen bei SpO₂ und Puls, Messungen ohne Uhrzeit ganz, sie stehen in der Liste.`
+    : "Keine Messungen mit Uhrzeit in diesem Zeitraum.";
+}
+function zeigeTip(ev) {
+  const x = zeichneVerlauf.x; if (!x || !dPunkte.length) return;
+  const svg = ev.currentTarget, rect = svg.getBoundingClientRect();
+  const px = (ev.clientX - rect.left) * zeichneVerlauf.breite / rect.width;
+  let best = dPunkte[0];
+  for (const e of dPunkte) if (Math.abs(x(e.zeit) - px) < Math.abs(x(best.zeit) - px)) best = e;
+  for (const r of zeichneVerlauf.reihen) {
+    const h = r.svg.querySelector(".haar"); if (!h) continue;
+    h.setAttribute("x1", x(best.zeit)); h.setAttribute("x2", x(best.zeit)); h.classList.remove("versteckt");
+  }
+  const tip = $("tip"); tip.textContent = "";
+  const zeile = (wert, name) => { const d = document.createElement("div"); const b = document.createElement("b"); b.textContent = wert; const s = document.createElement("span"); s.textContent = " " + name; d.append(b, s); tip.appendChild(d); };
+  const kopf = document.createElement("div"); kopf.textContent = zeitText(best.zeit) + (best.auto ? " · Auto" : " · Taste"); kopf.style.color = "var(--muted)"; tip.appendChild(kopf);
+  zeile(best.ok ? best.spo2 + " %" : "ungültig", "SpO₂");
+  zeile(best.ok ? best.puls + " bpm" : "ungültig", "Puls");
+  zeile(best.hoehe == null ? "–" : best.hoehe + " m", "Höhe");
+  tip.classList.remove("versteckt");
+  const box = $("diagramme").getBoundingClientRect();
+  let links = ev.clientX - box.left + 12; if (links + tip.offsetWidth > box.width) links = ev.clientX - box.left - tip.offsetWidth - 12;
+  tip.style.left = Math.max(0, links) + "px"; tip.style.top = (rect.top - box.top + 4) + "px";
+}
+function versteckeTip() { $("tip").classList.add("versteckt"); document.querySelectorAll(".haar").forEach(h => h.classList.add("versteckt")); }
+for (const id of ["dSpo2", "dPuls", "dHoehe"]) { const s = $(id); s.addEventListener("pointermove", zeigeTip); s.addEventListener("pointerdown", zeigeTip); s.addEventListener("pointerleave", versteckeTip); }
+$("zeitraum").onclick = e => {
+  const b = e.target.closest("button[data-h]"); if (!b) return;
+  document.querySelectorAll("#zeitraum button").forEach(x => x.classList.toggle("an", x === b));
+  zeitraumH = +b.dataset.h; zeichneVerlauf();
+};
+window.addEventListener("resize", () => zeichneVerlauf());
+zeichneVerlauf();
+
 zeigeListe();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
